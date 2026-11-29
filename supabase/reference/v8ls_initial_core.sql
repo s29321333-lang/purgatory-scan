@@ -38,7 +38,7 @@ set search_path = ''
 as $$
   select exists (
     select 1
-    from public.user_roles ur
+    from private.user_roles ur
     where ur.user_id = (select auth.uid())
       and ur.role = p_role
   );
@@ -55,7 +55,8 @@ set search_path = ''
 as $$
 begin
   insert into public.profiles (user_id, username)
-  values (new.id, 'reader_' || replace(new.id::text, '-', ''));
+  values (new.id, 'reader_' || left(replace(new.id::text, '-', ''), 24));
+  insert into private.user_roles (user_id, role) values (new.id, 'reader');
   return new;
 end;
 $$;
