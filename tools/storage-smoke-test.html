@@ -51,12 +51,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#090909;padding:12px;
 <p>Después de crear el archivo con creator1, cierra sesión e inicia con creator2 o reader1. Pega aquí la ruta copiada y ejecuta la descarga. Debe fallar o devolver acceso denegado/no encontrado. No debe poder borrar el archivo de otra cuenta.</p>
 <label>Ruta de creator1 para probar desde otra cuenta</label><input id="foreignPath" placeholder="UUID_creator1/UUID_manga/storage-smoke.png">
 <button id="crossRead" class="secondary" disabled>Probar lectura cruzada</button>
-<button id="crossDelete" class="secondary" disabled>Probar borrado cruzado</button>
+<button id="crossDelete" class="secondary" disabled>Probar borrado cruzado</button><button id="crossUpload" class="secondary" disabled>Probar subida en carpeta ajena</button>
 </div>
 <div class="panel">
 <h2>5. Resultados</h2>
 <pre id="log">Esperando pruebas…</pre>
-<button id="clear" class="secondary">Limpiar registro</button>
+<button id="cleanup" class="secondary" disabled>Limpiar mi manga y archivo de prueba</button><button id="clear" class="secondary">Limpiar registro</button>
 </div>
 <p class="small">Seguridad: nunca introduzcas aquí una service_role/secret key. Usa solo las cuentas temporales. No compartas contraseñas ni capturas donde aparezcan. Esta página no envía credenciales a Forge ni las guarda manualmente; Supabase Auth mantiene la sesión en el navegador hasta cerrar sesión.</p>
 <script>
@@ -69,7 +69,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#090909;padding:12px;
  const signed=()=>!!currentUser;
  function refresh(){
   $('login').disabled=!connected();$('logout').disabled=!signed();
-  ['create','readOwn','replace','crossRead','crossDelete'].forEach(id=>$(id).disabled=!signed());
+  ['create','readOwn','replace','crossRead','crossDelete','crossUpload','cleanup'].forEach(id=>$(id).disabled=!signed());
   $('session').textContent=currentUser?'Sesión: '+currentUser.email+' · UID: '+currentUser.id:'No hay sesión.';
  }
  $('connect').onclick=()=>{
@@ -125,6 +125,24 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#090909;padding:12px;
   const {data,error}=await client.storage.from('manga-drafts').download(path);
   if(error){log('OK esperado: lectura cruzada bloqueada ('+err(error)+').','good');}
   else{log('FALLO DE SEGURIDAD: otra cuenta pudo descargar archivo privado ('+data.size+' bytes).','bad');}
+ };
+ $('crossUpload').onclick=async()=>{
+  const original=$('foreignPath').value.trim();if(!original){log('Introduce la ruta de creator1.','warn');return;}
+  const parts=original.split('/');if(parts.length!==3){log('La ruta debe tener el formato UID/MANGA_ID/archivo.png.','warn');return;}
+  const probePath=parts[0]+'/'+parts[1]+'/cross-account-probe-'+Date.now()+'.png';
+  const file=new File([await tinyPng()],'cross-account-probe.png',{type:'image/png'});
+  const {error}=await client.storage.from('manga-drafts').upload(probePath,file,{contentType:'image/png',upsert:false});
+  if(error){log('OK esperado: subida a carpeta ajena bloqueada ('+err(error)+').','good');}
+  else{log('FALLO DE SEGURIDAD: se pudo subir a carpeta ajena. Ruta: '+probePath,'bad');}
+ };
+ $('cleanup').onclick=async()=>{
+  if(!ownPath||!mangaId){log('No hay un recurso temporal propio creado en esta sesión.','warn');return;}
+  const {error:removeError}=await client.storage.from('manga-drafts').remove([ownPath]);
+  if(removeError){log('No se pudo borrar el PNG temporal: '+err(removeError),'bad');return;}
+  const {error:deleteError}=await client.from('mangas').delete().eq('id',mangaId);
+  if(deleteError){log('PNG borrado; no se pudo borrar manga temporal '+mangaId+': '+err(deleteError),'warn');return;}
+  log('Limpieza correcta: archivo y manga temporal eliminados.','good');
+  mangaId=null;ownPath=null;$('objectPath').value='';$('copyPath').disabled=true;
  };
  $('crossDelete').onclick=async()=>{
   const path=$('foreignPath').value.trim();if(!path){log('Introduce la ruta de creator1.','warn');return;}
