@@ -20,10 +20,10 @@ Herramienta temporal: `tools/storage-smoke-test.html`.
 8. Entra como `admin.test@forge.local` y prueba lectura cruzada. El administrador debe poder leer y gestionar archivos de borrador según las políticas actuales.
 9. Vuelve a entrar como creator1 y usa **Limpiar mi manga y archivo de prueba** para borrar únicamente el PNG y manga temporales creados por la herramienta.
 
-## Limitaciones de esta versión
+## Pruebas del bucket publicado\n1. Inicia sesión como `admin1.test@forge.local` y pulsa **Crear PNG publicado (solo admin)**. Esto crea un archivo PNG temporal bajo `forge-storage-probe/` en `manga-published`.\n2. Pulsa **Probar descarga pública sin sesión**. Debe responder HTTP 200; la petición se hace sin sesión ni clave.\n3. Cierra sesión e inicia como `creator1.test@forge.local`; pulsa **Probar subida como creador (debe fallar)**. Debe mostrar denegación.\n4. Vuelve a iniciar como `admin1.test@forge.local`; pulsa **Probar reemplazo como admin** y luego **Borrar PNG temporal publicado**.\n5. No ejecutes las pruebas sobre rutas de mangas reales.\n\n## Limitaciones de esta versión
 - No ejecuta pruebas de Storage automáticamente en segundo plano: requiere inicio de sesión real en el navegador.
 - La limpieza manual elimina únicamente el objeto y manga creados por el botón de prueba en la sesión actual. No uses esa acción en cuentas o recursos reales.
-- No verifica todavía el acceso público a `manga-published`, ni límites MIME/tamaño. Son casos separados para la siguiente iteración.
+- Verifica descarga pública sin sesión, subida denegada para creador y upsert/limpieza del archivo temporal para administrador. Los límites MIME/tamaño quedan pendientes.
 - El SDK está fijado en `@supabase/supabase-js@2.119.2`.
 
 ## Criterios esperados
