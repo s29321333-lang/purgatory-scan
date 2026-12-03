@@ -29,4 +29,5 @@ Herramienta temporal: `tools/storage-smoke-test.html`.
 ## Criterios esperados
 - Creador propietario: upload, download y upsert permitidos en su carpeta.
 - Otro creador/lector: download/remove bloqueados en archivo privado ajeno.
-- Administrador: acceso de gestión permitido por políticas.
+- Administrador: acceso de gestión permitido por políticas. La herramienta reconoce las cuentas de prueba `admin.test@forge.local` y `admin1.test@forge.local` para etiquetar resultados; esto es solo una etiqueta de diagnóstico, no una comprobación de autorización. La base de datos sigue aplicando RLS.
+- **Borrado cruzado es destructivo**: ejecutarlo como administrador elimina el objeto indicado. No se necesita para validar lectura; úsalo solo con archivos temporales.
