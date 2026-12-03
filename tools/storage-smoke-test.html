@@ -67,6 +67,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#090909;padding:12px;
  const err=e=>e?.message||String(e);
  const connected=()=>!!client;
  const signed=()=>!!currentUser;
+ const isTestAdmin=()=>!!currentUser && ['admin.test@forge.local','admin1.test@forge.local'].includes((currentUser.email||'').toLowerCase());
  function refresh(){
   $('login').disabled=!connected();$('logout').disabled=!signed();
   ['create','readOwn','replace','crossRead','crossDelete','crossUpload','cleanup'].forEach(id=>$(id).disabled=!signed());
@@ -123,8 +124,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#090909;padding:12px;
  $('crossRead').onclick=async()=>{
   const path=$('foreignPath').value.trim();if(!path){log('Introduce la ruta de creator1.','warn');return;}
   const {data,error}=await client.storage.from('manga-drafts').download(path);
-  if(error){log('OK esperado: lectura cruzada bloqueada ('+err(error)+').','good');}
-  else{log('FALLO DE SEGURIDAD: otra cuenta pudo descargar archivo privado ('+data.size+' bytes).','bad');}
+  if(error){log(isTestAdmin()?'REVISAR: el administrador no pudo leer el borrador ('+err(error)+').':'OK esperado: lectura cruzada bloqueada ('+err(error)+').',isTestAdmin()?'bad':'good');}
+  else{log(isTestAdmin()?'OK: administrador autorizado pudo leer el borrador ('+data.size+' bytes).':'FALLO DE SEGURIDAD: una cuenta no administradora pudo descargar archivo privado ('+data.size+' bytes).',isTestAdmin()?'good':'bad');}
  };
  $('crossUpload').onclick=async()=>{
   const original=$('foreignPath').value.trim();if(!original){log('Introduce la ruta de creator1.','warn');return;}
@@ -132,8 +133,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#090909;padding:12px;
   const probePath=parts[0]+'/'+parts[1]+'/cross-account-probe-'+Date.now()+'.png';
   const file=new File([await tinyPng()],'cross-account-probe.png',{type:'image/png'});
   const {error}=await client.storage.from('manga-drafts').upload(probePath,file,{contentType:'image/png',upsert:false});
-  if(error){log('OK esperado: subida a carpeta ajena bloqueada ('+err(error)+').','good');}
-  else{log('FALLO DE SEGURIDAD: se pudo subir a carpeta ajena. Ruta: '+probePath,'bad');}
+  if(error){log(isTestAdmin()?'REVISAR: el administrador no pudo subir a carpeta ajena ('+err(error)+').':'OK esperado: subida a carpeta ajena bloqueada ('+err(error)+').',isTestAdmin()?'bad':'good');}
+  else{log(isTestAdmin()?'OK: administrador autorizado pudo subir a carpeta ajena. Ruta temporal: '+probePath:'FALLO DE SEGURIDAD: una cuenta no administradora pudo subir a carpeta ajena. Ruta: '+probePath,isTestAdmin()?'good':'bad');}
  };
  $('cleanup').onclick=async()=>{
   if(!ownPath||!mangaId){log('No hay un recurso temporal propio creado en esta sesión.','warn');return;}
@@ -144,12 +145,13 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#090909;padding:12px;
   log('Limpieza correcta: archivo y manga temporal eliminados.','good');
   mangaId=null;ownPath=null;$('objectPath').value='';$('copyPath').disabled=true;
  };
+ $('crossDelete').textContent='Probar borrado cruzado (DESTRUCTIVO)';
  $('crossDelete').onclick=async()=>{
   const path=$('foreignPath').value.trim();if(!path){log('Introduce la ruta de creator1.','warn');return;}
   const {data,error}=await client.storage.from('manga-drafts').remove([path]);
-  if(error){log('OK esperado: borrado cruzado bloqueado ('+err(error)+').','good');return;}
+  if(error){log(isTestAdmin()?'REVISAR: el administrador no pudo borrar el objeto ('+err(error)+').':'OK esperado: borrado cruzado bloqueado ('+err(error)+').',isTestAdmin()?'bad':'good');return;}
   if(Array.isArray(data)&&data.length===0){log('OK esperado: no se eliminó ningún objeto (RLS ocultó el archivo).','good');}
-  else{log('REVISAR: respuesta de borrado: '+JSON.stringify(data),'warn');}
+  else{log(isTestAdmin()?'OK: administrador autorizado borró el objeto indicado. Atención: esta operación es destructiva.':'FALLO DE SEGURIDAD: una cuenta no administradora pudo borrar un archivo ajeno.',isTestAdmin()?'good':'bad');}
  };
  $('copyPath').onclick=async()=>{try{await navigator.clipboard.writeText($('objectPath').value);log('Ruta copiada.','good');}catch(e){log('No se pudo copiar; selecciona la ruta manualmente.','warn');}};
  $('clear').onclick=()=>$('log').replaceChildren();
