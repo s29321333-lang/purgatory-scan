@@ -54,7 +54,18 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#090909;padding:12px;
 <button id="crossDelete" class="secondary" disabled>Probar borrado cruzado</button><button id="crossUpload" class="secondary" disabled>Probar subida en carpeta ajena</button>
 </div>
 <div class="panel">
-<h2>5. Resultados</h2>
+<h2>5. Prueba de manga publicado</h2>
+<p>Usa primero admin1 para crear un PNG temporal en el bucket público. Luego prueba la descarga pública sin sesión. Después inicia como creator1 e intenta subir a una ruta nueva: debe ser denegado. No uses rutas de mangas reales.</p>
+<label>Ruta del archivo público temporal</label><input id="publishedPath" readonly placeholder="Primero crea el archivo como administrador">
+<button id="publishProbe" disabled>Crear PNG publicado (solo admin)</button>
+<button id="publicRead" class="secondary" disabled>Probar descarga pública sin sesión</button>
+<button id="creatorPublish" class="secondary" disabled>Probar subida como creador (debe fallar)</button>
+<button id="publishedReplace" class="secondary" disabled>Probar reemplazo como admin</button>
+<button id="publishedCleanup" class="secondary" disabled>Borrar PNG temporal publicado</button>
+<p class="small muted">La prueba de descarga usa la URL pública directa sin enviar sesión ni clave. El archivo de prueba se borra únicamente con el botón de limpieza.</p>
+</div>
+<div class="panel">
+<h2>6. Resultados</h2>
 <pre id="log">Esperando pruebas…</pre>
 <button id="cleanup" class="secondary" disabled>Limpiar mi manga y archivo de prueba</button><button id="clear" class="secondary">Limpiar registro</button>
 </div>
@@ -62,7 +73,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#090909;padding:12px;
 <script>
 (() => {
  const $=id=>document.getElementById(id);
- let client=null, currentUser=null, mangaId=null, ownPath=null, lastBucket='manga-drafts';
+ let client=null, currentUser=null, mangaId=null, ownPath=null, publishedPath=null, lastBucket='manga-drafts';
  const log=(msg,kind='')=>{const line=document.createElement('div');line.className=kind;line.textContent=new Date().toLocaleTimeString()+' · '+msg;$('log').appendChild(line);};
  const err=e=>e?.message||String(e);
  const connected=()=>!!client;
@@ -70,7 +81,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#090909;padding:12px;
  const isTestAdmin=()=>!!currentUser && ['admin.test@forge.local','admin1.test@forge.local'].includes((currentUser.email||'').toLowerCase());
  function refresh(){
   $('login').disabled=!connected();$('logout').disabled=!signed();
-  ['create','readOwn','replace','crossRead','crossDelete','crossUpload','cleanup'].forEach(id=>$(id).disabled=!signed());
+  ['create','readOwn','replace','crossRead','crossDelete','crossUpload','cleanup','publishProbe','publicRead','creatorPublish','publishedReplace','publishedCleanup'].forEach(id=>$(id).disabled=!signed());
   $('session').textContent=currentUser?'Sesión: '+currentUser.email+' · UID: '+currentUser.id:'No hay sesión.';
  }
  $('connect').onclick=()=>{
@@ -145,7 +156,50 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#090909;padding:12px;
   log('Limpieza correcta: archivo y manga temporal eliminados.','good');
   mangaId=null;ownPath=null;$('objectPath').value='';$('copyPath').disabled=true;
  };
- $('crossDelete').textContent='Probar borrado cruzado (DESTRUCTIVO)';
+
+ $('publishProbe').onclick=async()=>{
+  if(!isTestAdmin()){log('DENEGADO por la herramienta: inicia sesión con admin1/admin.test para crear el archivo público temporal.','warn');return;}
+  const path='forge-storage-probe/'+currentUser.id+'/published-probe-'+Date.now()+'.png';
+  const file=new File([await tinyPng()],'published-probe.png',{type:'image/png'});
+  const {error}=await client.storage.from('manga-published').upload(path,file,{contentType:'image/png',upsert:false});
+  if(error){log('FALLO: administrador no pudo crear PNG en manga-published: '+err(error),'bad');return;}
+  publishedPath=path;$('publishedPath').value=path;
+  log('OK: administrador creó archivo temporal publicado: '+path,'good');
+ };
+ $('publicRead').onclick=async()=>{
+  const path=$('publishedPath').value.trim();if(!path){log('Primero crea el PNG publicado como administrador.','warn');return;}
+  const url=$('url').value.trim().replace(/\\/$/,'')+'/storage/v1/object/public/manga-published/'+path.split('/').map(encodeURIComponent).join('/');
+  try{
+   const response=await fetch(url,{method:'GET',credentials:'omit',cache:'no-store'});
+   if(response.ok){const blob=await response.blob();log('OK: descarga pública sin sesión permitida ('+blob.size+' bytes, HTTP '+response.status+').','good');}
+   else{log('FALLO: descarga pública respondió HTTP '+response.status+'.','bad');}
+  }catch(e){log('No se pudo completar la descarga pública: '+err(e),'bad');}
+ };
+ $('creatorPublish').onclick=async()=>{
+  if(isTestAdmin()){log('Cierra sesión e inicia como creator1 para esta prueba.','warn');return;}
+  const path='forge-storage-probe/'+currentUser.id+'/creator-denied-'+Date.now()+'.png';
+  const file=new File([await tinyPng()],'creator-denied.png',{type:'image/png'});
+  const {error}=await client.storage.from('manga-published').upload(path,file,{contentType:'image/png',upsert:false});
+  if(error){log('OK esperado: creador no pudo subir a manga-published ('+err(error)+').','good');}
+  else{log('FALLO DE SEGURIDAD: un creador pudo subir directamente a manga-published. Ruta: '+path,'bad');}
+ };
+ $('publishedReplace').onclick=async()=>{
+  if(!isTestAdmin()){log('Inicia sesión como administrador para probar upsert publicado.','warn');return;}
+  const path=$('publishedPath').value.trim();if(!path){log('Primero crea el PNG publicado como administrador.','warn');return;}
+  const file=new File([await tinyPng()],'published-probe.png',{type:'image/png'});
+  const {error}=await client.storage.from('manga-published').upload(path,file,{contentType:'image/png',upsert:true});
+  if(error){log('FALLO: administrador no pudo reemplazar el PNG publicado: '+err(error),'bad');}
+  else{log('OK: administrador pudo reemplazar el archivo publicado temporal.','good');}
+ };
+ $('publishedCleanup').onclick=async()=>{
+  if(!isTestAdmin()){log('Inicia sesión como administrador para borrar el PNG temporal publicado.','warn');return;}
+  const path=$('publishedPath').value.trim();if(!path){log('No hay archivo temporal publicado en la ruta de prueba.','warn');return;}
+  const {data,error}=await client.storage.from('manga-published').remove([path]);
+  if(error){log('No se pudo borrar el PNG publicado temporal: '+err(error),'bad');return;}
+  if(Array.isArray(data)&&data.length===0){log('REVISAR: no se confirmó eliminación del objeto temporal.','warn');return;}
+  log('Limpieza correcta: PNG publicado temporal eliminado.','good');publishedPath=null;$('publishedPath').value='';
+ };
+\n $('crossDelete').textContent='Probar borrado cruzado (DESTRUCTIVO)';
  $('crossDelete').onclick=async()=>{
   const path=$('foreignPath').value.trim();if(!path){log('Introduce la ruta de creator1.','warn');return;}
   const {data,error}=await client.storage.from('manga-drafts').remove([path]);
