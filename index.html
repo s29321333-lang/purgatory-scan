@@ -282,7 +282,7 @@ const M={id:"id",owner:"creador_id",title:"titulo",description:"descripcion",cov
 const C={id:"id",manga:"manga_id",number:"numero",title:"titulo"};
 const P={chapter:"capitulo_id"};
 const R={user:"usuario_id",message:"mensaje",status:"estado"};
-const PROF={id:"diid",role:"rol",username:"nombre_usuario"};
+const PROF={id:"id",role:"rol",username:"nombre_usuario"};
 
 const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 let session=null,profile=null,role=null,approvedCreator=false,mangas=[],selected=null,timer=null;
@@ -717,7 +717,7 @@ async function updateRequest(r,status){
   let error=null;
   ({error}=await sb.from(T.requests).update({[R.status]:status}).eq(R.user,r[R.user]));
   if(error){
-    const idKey=Object.keys(r).find(k=>k==="diid"||k==="id");
+    const idKey=Object.keys(r).find(k=>k==="id"||k==="id");
     if(idKey)({error}=await sb.from(T.requests).update({[R.status]:status}).eq(idKey,r[idKey]));
     if(error){fail("No se pudo actualizar la solicitud",error);return}
   }
@@ -777,7 +777,7 @@ async function promoteByUsername(){
   for(const key of [PROF.role,"rol","role","rol"]){
     const {error:e}=await sb.from(T.profiles).update({[key]:"creador"}).eq(PROF.id,id);
     if(!e){ok=true;break}
-    const {error:e2}=await sb.from(T.profiles).update({[key]:"creador"}).eq("diid",id);
+    const {error:e2}=await sb.from(T.profiles).update({[key]:"creador"}).eq("id",id);
     if(!e2){ok=true;break}
   }
   st.textContent=ok?("Promovido a creador: "+name):"No se pudo actualizar el rol (RLS o columna).";
