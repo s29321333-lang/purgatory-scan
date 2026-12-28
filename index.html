@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#050505">
+<link rel="manifest" href="./manifest.json">
 <meta name="description" content="Purgatory Scan — Donde las historias cruzan la puerta">
 <title>Purgatory Scan — V7 Holy Ending</title>
 <style>
@@ -865,5 +866,14 @@ sb.auth.onAuthStateChange(async(event,s)=>{
 })();
 </script>
 
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(error => {
+      console.warn("No se pudo registrar el service worker:", error);
+    });
+  });
+}
+</script>
 </body>
 </html>
