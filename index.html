@@ -602,10 +602,27 @@ async function saveManga(e){
 }
 
 async function deleteManga(m){
-  if(!confirm("¿Eliminar "+(m[M.title]||"este manga")+"?"))return;
-  const {error}=await sb.from(T.mangas).delete().eq(M.id,m[M.id]);
-  if(error)fail("No se pudo eliminar el manga",error);
-  else{toast("Manga eliminado.");if(selected&&selected[M.id]===m[M.id]){selected=null;resetChapterUI()}await loadMangas()}
+  if(!confirm("¿Eliminar "+(m[M.title]||"este manga")+" y todos sus capítulos?"))return;
+  try{
+    const {data:chapters,error:chapterError}=await sb.from(T.chapters).select("id").eq(C.manga,m[M.id]);
+    if(chapterError)throw chapterError;
+    const chapterIds=(chapters||[]).map(x=>x.id);
+    if(chapterIds.length){
+      const {data:pages,error:pageError}=await sb.from(T.pages).select("imagen").in(P.chapter,chapterIds);
+      if(pageError)throw pageError;
+      const paths=(pages||[]).map(x=>x.imagen).filter(Boolean).filter(x=>!/^https?:\/\//i.test(x));
+      if(paths.length){const {error}=await sb.storage.from("pagina").remove(paths);if(error)console.warn("No se pudieron limpiar algunas páginas:",error)}
+    }
+    if(m[M.cover]&&!/^https?:\/\//i.test(m[M.cover])){
+      const {error}=await sb.storage.from("portada").remove([m[M.cover]]);
+      if(error)console.warn("No se pudo limpiar la portada:",error);
+    }
+    const {error}=await sb.from(T.mangas).delete().eq(M.id,m[M.id]);
+    if(error)throw error;
+    toast("Manga y capítulos eliminados.");
+    if(selected&&selected[M.id]===m[M.id]){selected=null;resetChapterUI()}
+    await loadMangas();
+  }catch(err){fail("No se pudo eliminar el manga",err)}
 }
 
 function editManga(m){
@@ -698,11 +715,16 @@ async function saveChapter(e){
 }
 
 async function deleteChapter(ch){
-  if(!confirm("¿Eliminar capítulo "+ch[C.number]+"?"))return;
-  await sb.from(T.pages).delete().eq(P.chapter,ch[C.id]);
-  const {error}=await sb.from(T.chapters).delete().eq(C.id,ch[C.id]);
-  if(error)fail("No se pudo eliminar el capítulo",error);
-  else{toast("Capítulo eliminado.");await loadAdminChapters()}
+  if(!confirm("¿Eliminar capítulo "+ch[C.number]+" y sus páginas?"))return;
+  try{
+    const {data:pages,error:readError}=await sb.from(T.pages).select("imagen").eq(P.chapter,ch[C.id]);
+    if(readError)throw readError;
+    const paths=(pages||[]).map(x=>x.imagen).filter(Boolean).filter(x=>!/^https?:\/\//i.test(x));
+    if(paths.length){const {error}=await sb.storage.from("pagina").remove(paths);if(error)console.warn("No se pudieron limpiar algunas imágenes:",error)}
+    const {error}=await sb.from(T.chapters).delete().eq(C.id,ch[C.id]);
+    if(error)throw error;
+    toast("Capítulo y páginas eliminados.");await loadAdminChapters();
+  }catch(err){fail("No se pudo eliminar el capítulo",err)}
 }
 
 /* ——— Admin: solicitudes ——— */
