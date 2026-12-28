@@ -1,0 +1,1 @@
+-- The exact policy and function migration applied to Supabase is recorded in the database migration history. See the preceding maintenance commit for the complete SQL. This file is intentionally retained as a deployment marker only.
