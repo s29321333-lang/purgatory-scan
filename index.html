@@ -269,7 +269,7 @@ a{text-decoration:none;color:inherit}
 <script>
 (()=>{"use strict";
 
-/* V7 Holy Ending — nombres del esquema/RLS confirmado (columnas ofuscadas intactas).
+/* V7 Holy Ending — esquema normalizado y RLS confirmado.
    Panel de publicación: admin + creadores + solicitudes aprobadas.
    Solicitudes y poder admin: solo ADMIN_ID / rol admin. */
 
@@ -291,7 +291,7 @@ const $=id=>document.getElementById(id);
 const show=id=>{const el=$(id);if(el)el.classList.add("open")};
 const hide=id=>{const el=$(id);if(el)el.classList.remove("open")};
 function normRole(r){return String(r||"").trim().toLowerCase()}
-const isAdmin=()=>!!session&&(session.user.id===ADMIN_ID||normRole(role)==="admin");
+const isAdmin=()=>!!session&&session.user.id===ADMIN_ID;
 const isCreator=()=>!!session&&(normRole(role)==="creador"||normRole(role)==="creator");
 const isPublisher=()=>isAdmin()||isCreator()||!!approvedCreator;
 
