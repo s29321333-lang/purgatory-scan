@@ -392,17 +392,40 @@ function renderExplore(){
   list.forEach(m=>renderCard(m,grid));
 }
 
-function renderLibrary(){
-  const grid=$("libraryGrid");
-  if(grid)grid.innerHTML='<div class="empty">La biblioteca está lista para tus mangas guardados.</div>';
+async function renderLibrary(){
+  const grid=$("libraryGrid");if(!grid)return;
+  if(!session?.user?.id){grid.innerHTML='<div class="empty">Inicia sesión para ver tu biblioteca.</div>';return}
+  grid.innerHTML='<div class="empty">Cargando tu biblioteca...</div>';
+  const {data,error}=await sb.from("biblioteca").select("manga_id").eq("usuario_id",session.user.id);
+  if(error){grid.innerHTML='<div class="empty">No se pudo cargar tu biblioteca.</div>';fail("Error cargando biblioteca",error);return}
+  const saved=(data||[]).map(x=>mangas.find(m=>m[M.id]===x.manga_id)).filter(Boolean);
+  grid.innerHTML="";
+  if(!saved.length){grid.innerHTML='<div class="empty">Todavía no has guardado mangas. Abre uno y pulsa “Guardar en biblioteca”.</div>';return}
+  saved.forEach(m=>renderCard(m,grid));
 }
 
 async function loadMangas(){
   const {data,error}=await sb.from(T.mangas).select("*");
   if(error){fail("No se pudieron cargar los mangas",error);return}
   mangas=data||[];
-  renderCatalog(mangas);
+  renderCatalog(mangas);renderExplore();
   if(isPublisher())renderAdminMangas();
+  if($("libraryPage")?.classList.contains("active"))await renderLibrary();
+}
+async function toggleLibrary(m,button){
+  if(!session?.user?.id){toast("Inicia sesión primero.");return}
+  const {data,error:readError}=await sb.from("biblioteca").select("manga_id").eq("usuario_id",session.user.id).eq("manga_id",m[M.id]).maybeSingle();
+  if(readError){fail("No se pudo consultar tu biblioteca",readError);return}
+  if(data){
+    const {error}=await sb.from("biblioteca").delete().eq("usuario_id",session.user.id).eq("manga_id",m[M.id]);
+    if(error){fail("No se pudo quitar de la biblioteca",error);return}
+    if(button)button.textContent="Guardar en biblioteca";toast("Manga quitado de tu biblioteca.");
+  }else{
+    const {error}=await sb.from("biblioteca").insert({usuario_id:session.user.id,manga_id:m[M.id]});
+    if(error){fail("No se pudo guardar el manga",error);return}
+    if(button)button.textContent="Quitar de biblioteca";toast("Manga guardado en tu biblioteca.");
+  }
+  if($("libraryPage")?.classList.contains("active"))await renderLibrary();
 }
 
 /* ——— Detalles y lector ——— */
@@ -419,6 +442,8 @@ async function openDetails(mOrId){
   if(error){box.textContent="No se pudieron cargar los capítulos.";fail("Error cargando capítulos",error);return}
   box.innerHTML="";
   const intro=document.createElement("p");intro.className="muted";intro.textContent=m[M.description]||"";box.append(intro);
+  const save=document.createElement("button");save.className="btn dark";save.textContent="Guardar en biblioteca";
+  save.onclick=()=>toggleLibrary(m,save);box.append(save);
   if(!data?.length){box.insertAdjacentHTML("beforeend",'<div class="empty">Todavía no hay capítulos.</div>');return}
   data.forEach(ch=>{
     const row=document.createElement("div");row.className="listitem chapterline";
@@ -555,7 +580,7 @@ async function saveManga(e){
   try{
     let cover=null;
     if(file){
-      cover="covers/"+uuid()+"_"+safe(file.name);
+      cover="creators/"+session.user.id+"/covers/"+uuid()+"_"+safe(file.name);
       const {error}=await sb.storage.from("portada").upload(cover,file,{upsert:false,contentType:file.type||"application/octet-stream"});
       if(error)throw error;
     }
@@ -658,17 +683,12 @@ async function saveChapter(e){
     if(files.length){
       for(let i=0;i<files.length;i++){
         const f=files[i];
-        const path="pages/"+uuid()+"_"+safe(f.name);
+        const path="creators/"+session.user.id+"/chapters/"+uuid()+"_"+safe(f.name);
         const {error:upErr}=await sb.storage.from("pagina").upload(path,f,{upsert:false,contentType:f.type||"application/octet-stream"});
         if(upErr)throw upErr;
         const pagePayload={[P.chapter]:ch[C.id],numero:i+1,imagen:path};
         const {error:pErr}=await sb.from(T.pages).insert(pagePayload);
-        if(pErr){
-          const fallback={[P.chapter]:ch[C.id]};
-          fallback["imagen"]=path;
-          const {error:pErr2}=await sb.from(T.pages).insert(fallback);
-          if(pErr2)console.warn("Página no insertada:",pErr2);
-        }
+        if(pErr)throw pErr;
       }
     }
     toast("Capítulo guardado.");
@@ -714,24 +734,12 @@ async function loadAdminRequests(){
 }
 
 async function updateRequest(r,status){
-  let error=null;
-  ({error}=await sb.from(T.requests).update({[R.status]:status}).eq(R.user,r[R.user]));
-  if(error){
-    const idKey=Object.keys(r).find(k=>k==="id"||k==="id");
-    if(idKey)({error}=await sb.from(T.requests).update({[R.status]:status}).eq(idKey,r[idKey]));
-    if(error){fail("No se pudo actualizar la solicitud",error);return}
-  }
-  if((status==="aprobada"||status==="approved")&&r[R.user]){
-    const uid=r[R.user];
-    // Intentar varias claves de rol por si el esquema está ofuscado
-    let roleOk=false;
-    for(const key of [PROF.role,"rol","role","rol"]){
-      const {error:roleErr}=await sb.from(T.profiles).update({[key]:"creador"}).eq(PROF.id,uid);
-      if(!roleErr){roleOk=true;break}
-    }
-    toast(roleOk?"Solicitud aprobada · rol creador asignado.":"Solicitud aprobada (revisa el rol en perfiles si no ve el panel).");
-  }else toast("Solicitud "+status+".");
-  await loadAdminRequests();
+  const {error}=await sb.rpc("gestionar_solicitud_creador",{
+    p_solicitud_id:r.id,p_estado:status
+  });
+  if(error){fail("No se pudo procesar la solicitud",error);return}
+  toast(status==="aprobada"?"Solicitud aprobada; rol creador actualizado.":"Solicitud rechazada.");
+  await loadAdminRequests();await loadProfile();applyGate();
 }
 
 /* ——— Abrir panel ——— */
@@ -787,6 +795,7 @@ async function promoteByUsername(){
 /* ——— Navegación ——— */
 function go(pageId){
   document.querySelectorAll(".page").forEach(p=>p.classList.toggle("active",p.id===pageId));
+  if(pageId==="libraryPage")renderLibrary();
   document.querySelectorAll("[data-page]").forEach(b=>b.classList.toggle("active",b.dataset.page===pageId));
   window.scrollTo({top:0,behavior:"smooth"});
   if(pageId==="explorePage")renderExplore();
