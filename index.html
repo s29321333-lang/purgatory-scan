@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#050505">
+<link rel="manifest" href="./manifest.json">
 <meta name="description" content="Purgatory Scan — Donde las historias cruzan la puerta">
 <title>Purgatory Scan — V7 Holy Ending</title>
 <style>
@@ -268,7 +269,7 @@ a{text-decoration:none;color:inherit}
 <script>
 (()=>{"use strict";
 
-/* V7 Holy Ending — nombres del esquema/RLS confirmado (columnas ofuscadas intactas).
+/* V7 Holy Ending — esquema normalizado y RLS confirmado.
    Panel de publicación: admin + creadores + solicitudes aprobadas.
    Solicitudes y poder admin: solo ADMIN_ID / rol admin. */
 
@@ -277,11 +278,11 @@ const SUPABASE_KEY="sb_publishable_PnOtFnzFVuCyavB4h2eMGQ_BC_KOckN";
 const ADMIN_ID="2ccf3176-19a9-4541-9790-8fd665185fb1";
 
 const T={mangas:"mangas",chapters:"capitulos",pages:"paginas",profiles:"perfiles",requests:"solicitudes_creador"};
-const M={id:"id",owner:"di_rotaerc",title:"olutiTid",description:"ripción csecDreated_at",cover:"ada troP"};
-const C={id:"didI",manga:"di_sagnamid",number:"soremunmero uNero mucreated_atn",title:"oluutit"};
-const P={chapter:"di_olutipacdi_olutipactulos ipacCid"};
-const R={user:"di_oirausuario usne_idaercru",message:"ejasnem",status:"estado"};
-const PROF={id:"diid",role:"loR",username:"oirausu_erbmonre bmoncreated_at"};
+const M={id:"id",owner:"creador_id",title:"titulo",description:"descripcion",cover:"portada"};
+const C={id:"id",manga:"manga_id",number:"numero",title:"titulo"};
+const P={chapter:"capitulo_id"};
+const R={user:"usuario_id",message:"mensaje",status:"estado"};
+const PROF={id:"id",role:"rol",username:"nombre_usuario"};
 
 const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 let session=null,profile=null,role=null,approvedCreator=false,mangas=[],selected=null,timer=null;
@@ -290,7 +291,7 @@ const $=id=>document.getElementById(id);
 const show=id=>{const el=$(id);if(el)el.classList.add("open")};
 const hide=id=>{const el=$(id);if(el)el.classList.remove("open")};
 function normRole(r){return String(r||"").trim().toLowerCase()}
-const isAdmin=()=>!!session&&(session.user.id===ADMIN_ID||normRole(role)==="admin");
+const isAdmin=()=>!!session&&session.user.id===ADMIN_ID;
 const isCreator=()=>!!session&&(normRole(role)==="creador"||normRole(role)==="creator");
 const isPublisher=()=>isAdmin()||isCreator()||!!approvedCreator;
 
@@ -333,7 +334,7 @@ async function loadProfile(){
   if(error){console.warn("Perfil:",error)}
   profile=data||null;
   if(profile){
-    role=profile[PROF.role]||profile["loR"]||profile.role||profile.rol||null;
+    role=profile[PROF.role]||profile["rol"]||profile.role||profile.rol||null;
     if(!role){
       for(const [k,v] of Object.entries(profile)){
         const val=normRole(v);
@@ -391,17 +392,40 @@ function renderExplore(){
   list.forEach(m=>renderCard(m,grid));
 }
 
-function renderLibrary(){
-  const grid=$("libraryGrid");
-  if(grid)grid.innerHTML='<div class="empty">La biblioteca está lista para tus mangas guardados.</div>';
+async function renderLibrary(){
+  const grid=$("libraryGrid");if(!grid)return;
+  if(!session?.user?.id){grid.innerHTML='<div class="empty">Inicia sesión para ver tu biblioteca.</div>';return}
+  grid.innerHTML='<div class="empty">Cargando tu biblioteca...</div>';
+  const {data,error}=await sb.from("biblioteca").select("manga_id").eq("usuario_id",session.user.id);
+  if(error){grid.innerHTML='<div class="empty">No se pudo cargar tu biblioteca.</div>';fail("Error cargando biblioteca",error);return}
+  const saved=(data||[]).map(x=>mangas.find(m=>m[M.id]===x.manga_id)).filter(Boolean);
+  grid.innerHTML="";
+  if(!saved.length){grid.innerHTML='<div class="empty">Todavía no has guardado mangas. Abre uno y pulsa “Guardar en biblioteca”.</div>';return}
+  saved.forEach(m=>renderCard(m,grid));
 }
 
 async function loadMangas(){
   const {data,error}=await sb.from(T.mangas).select("*");
   if(error){fail("No se pudieron cargar los mangas",error);return}
   mangas=data||[];
-  renderCatalog(mangas);
+  renderCatalog(mangas);renderExplore();
   if(isPublisher())renderAdminMangas();
+  if($("libraryPage")?.classList.contains("active"))await renderLibrary();
+}
+async function toggleLibrary(m,button){
+  if(!session?.user?.id){toast("Inicia sesión primero.");return}
+  const {data,error:readError}=await sb.from("biblioteca").select("manga_id").eq("usuario_id",session.user.id).eq("manga_id",m[M.id]).maybeSingle();
+  if(readError){fail("No se pudo consultar tu biblioteca",readError);return}
+  if(data){
+    const {error}=await sb.from("biblioteca").delete().eq("usuario_id",session.user.id).eq("manga_id",m[M.id]);
+    if(error){fail("No se pudo quitar de la biblioteca",error);return}
+    if(button)button.textContent="Guardar en biblioteca";toast("Manga quitado de tu biblioteca.");
+  }else{
+    const {error}=await sb.from("biblioteca").insert({usuario_id:session.user.id,manga_id:m[M.id]});
+    if(error){fail("No se pudo guardar el manga",error);return}
+    if(button)button.textContent="Quitar de biblioteca";toast("Manga guardado en tu biblioteca.");
+  }
+  if($("libraryPage")?.classList.contains("active"))await renderLibrary();
 }
 
 /* ——— Detalles y lector ——— */
@@ -418,6 +442,8 @@ async function openDetails(mOrId){
   if(error){box.textContent="No se pudieron cargar los capítulos.";fail("Error cargando capítulos",error);return}
   box.innerHTML="";
   const intro=document.createElement("p");intro.className="muted";intro.textContent=m[M.description]||"";box.append(intro);
+  const save=document.createElement("button");save.className="btn dark";save.textContent="Guardar en biblioteca";
+  save.onclick=()=>toggleLibrary(m,save);box.append(save);
   if(!data?.length){box.insertAdjacentHTML("beforeend",'<div class="empty">Todavía no hay capítulos.</div>');return}
   data.forEach(ch=>{
     const row=document.createElement("div");row.className="listitem chapterline";
@@ -554,7 +580,7 @@ async function saveManga(e){
   try{
     let cover=null;
     if(file){
-      cover="covers/"+uuid()+"_"+safe(file.name);
+      cover="creators/"+session.user.id+"/covers/"+uuid()+"_"+safe(file.name);
       const {error}=await sb.storage.from("portada").upload(cover,file,{upsert:false,contentType:file.type||"application/octet-stream"});
       if(error)throw error;
     }
@@ -576,10 +602,27 @@ async function saveManga(e){
 }
 
 async function deleteManga(m){
-  if(!confirm("¿Eliminar "+(m[M.title]||"este manga")+"?"))return;
-  const {error}=await sb.from(T.mangas).delete().eq(M.id,m[M.id]);
-  if(error)fail("No se pudo eliminar el manga",error);
-  else{toast("Manga eliminado.");if(selected&&selected[M.id]===m[M.id]){selected=null;resetChapterUI()}await loadMangas()}
+  if(!confirm("¿Eliminar "+(m[M.title]||"este manga")+" y todos sus capítulos?"))return;
+  try{
+    const {data:chapters,error:chapterError}=await sb.from(T.chapters).select("id").eq(C.manga,m[M.id]);
+    if(chapterError)throw chapterError;
+    const chapterIds=(chapters||[]).map(x=>x.id);
+    if(chapterIds.length){
+      const {data:pages,error:pageError}=await sb.from(T.pages).select("imagen").in(P.chapter,chapterIds);
+      if(pageError)throw pageError;
+      const paths=(pages||[]).map(x=>x.imagen).filter(Boolean).filter(x=>!/^https?:\/\//i.test(x));
+      if(paths.length){const {error}=await sb.storage.from("pagina").remove(paths);if(error)console.warn("No se pudieron limpiar algunas páginas:",error)}
+    }
+    if(m[M.cover]&&!/^https?:\/\//i.test(m[M.cover])){
+      const {error}=await sb.storage.from("portada").remove([m[M.cover]]);
+      if(error)console.warn("No se pudo limpiar la portada:",error);
+    }
+    const {error}=await sb.from(T.mangas).delete().eq(M.id,m[M.id]);
+    if(error)throw error;
+    toast("Manga y capítulos eliminados.");
+    if(selected&&selected[M.id]===m[M.id]){selected=null;resetChapterUI()}
+    await loadMangas();
+  }catch(err){fail("No se pudo eliminar el manga",err)}
 }
 
 function editManga(m){
@@ -657,17 +700,12 @@ async function saveChapter(e){
     if(files.length){
       for(let i=0;i<files.length;i++){
         const f=files[i];
-        const path="pages/"+uuid()+"_"+safe(f.name);
+        const path="creators/"+session.user.id+"/chapters/"+uuid()+"_"+safe(f.name);
         const {error:upErr}=await sb.storage.from("pagina").upload(path,f,{upsert:false,contentType:f.type||"application/octet-stream"});
         if(upErr)throw upErr;
         const pagePayload={[P.chapter]:ch[C.id],numero:i+1,imagen:path};
         const {error:pErr}=await sb.from(T.pages).insert(pagePayload);
-        if(pErr){
-          const fallback={[P.chapter]:ch[C.id]};
-          fallback["imagen"]=path;
-          const {error:pErr2}=await sb.from(T.pages).insert(fallback);
-          if(pErr2)console.warn("Página no insertada:",pErr2);
-        }
+        if(pErr)throw pErr;
       }
     }
     toast("Capítulo guardado.");
@@ -677,11 +715,16 @@ async function saveChapter(e){
 }
 
 async function deleteChapter(ch){
-  if(!confirm("¿Eliminar capítulo "+ch[C.number]+"?"))return;
-  await sb.from(T.pages).delete().eq(P.chapter,ch[C.id]);
-  const {error}=await sb.from(T.chapters).delete().eq(C.id,ch[C.id]);
-  if(error)fail("No se pudo eliminar el capítulo",error);
-  else{toast("Capítulo eliminado.");await loadAdminChapters()}
+  if(!confirm("¿Eliminar capítulo "+ch[C.number]+" y sus páginas?"))return;
+  try{
+    const {data:pages,error:readError}=await sb.from(T.pages).select("imagen").eq(P.chapter,ch[C.id]);
+    if(readError)throw readError;
+    const paths=(pages||[]).map(x=>x.imagen).filter(Boolean).filter(x=>!/^https?:\/\//i.test(x));
+    if(paths.length){const {error}=await sb.storage.from("pagina").remove(paths);if(error)console.warn("No se pudieron limpiar algunas imágenes:",error)}
+    const {error}=await sb.from(T.chapters).delete().eq(C.id,ch[C.id]);
+    if(error)throw error;
+    toast("Capítulo y páginas eliminados.");await loadAdminChapters();
+  }catch(err){fail("No se pudo eliminar el capítulo",err)}
 }
 
 /* ——— Admin: solicitudes ——— */
@@ -713,24 +756,12 @@ async function loadAdminRequests(){
 }
 
 async function updateRequest(r,status){
-  let error=null;
-  ({error}=await sb.from(T.requests).update({[R.status]:status}).eq(R.user,r[R.user]));
-  if(error){
-    const idKey=Object.keys(r).find(k=>k==="diid"||k==="id");
-    if(idKey)({error}=await sb.from(T.requests).update({[R.status]:status}).eq(idKey,r[idKey]));
-    if(error){fail("No se pudo actualizar la solicitud",error);return}
-  }
-  if((status==="aprobada"||status==="approved")&&r[R.user]){
-    const uid=r[R.user];
-    // Intentar varias claves de rol por si el esquema está ofuscado
-    let roleOk=false;
-    for(const key of [PROF.role,"loR","role","rol"]){
-      const {error:roleErr}=await sb.from(T.profiles).update({[key]:"creador"}).eq(PROF.id,uid);
-      if(!roleErr){roleOk=true;break}
-    }
-    toast(roleOk?"Solicitud aprobada · rol creador asignado.":"Solicitud aprobada (revisa el rol en perfiles si no ve el panel).");
-  }else toast("Solicitud "+status+".");
-  await loadAdminRequests();
+  const {error}=await sb.rpc("gestionar_solicitud_creador",{
+    p_solicitud_id:r.id,p_estado:status
+  });
+  if(error){fail("No se pudo procesar la solicitud",error);return}
+  toast(status==="aprobada"?"Solicitud aprobada; rol creador actualizado.":"Solicitud rechazada.");
+  await loadAdminRequests();await loadProfile();applyGate();
 }
 
 /* ——— Abrir panel ——— */
@@ -773,10 +804,10 @@ async function promoteByUsername(){
   const id=row[PROF.id]||row.diid||row.id;
   if(!id){st.textContent="Perfil sin id.";return}
   let ok=false;
-  for(const key of [PROF.role,"loR","role","rol"]){
+  for(const key of [PROF.role,"rol","role","rol"]){
     const {error:e}=await sb.from(T.profiles).update({[key]:"creador"}).eq(PROF.id,id);
     if(!e){ok=true;break}
-    const {error:e2}=await sb.from(T.profiles).update({[key]:"creador"}).eq("diid",id);
+    const {error:e2}=await sb.from(T.profiles).update({[key]:"creador"}).eq("id",id);
     if(!e2){ok=true;break}
   }
   st.textContent=ok?("Promovido a creador: "+name):"No se pudo actualizar el rol (RLS o columna).";
@@ -786,6 +817,7 @@ async function promoteByUsername(){
 /* ——— Navegación ——— */
 function go(pageId){
   document.querySelectorAll(".page").forEach(p=>p.classList.toggle("active",p.id===pageId));
+  if(pageId==="libraryPage")renderLibrary();
   document.querySelectorAll("[data-page]").forEach(b=>b.classList.toggle("active",b.dataset.page===pageId));
   window.scrollTo({top:0,behavior:"smooth"});
   if(pageId==="explorePage")renderExplore();
@@ -865,5 +897,14 @@ sb.auth.onAuthStateChange(async(event,s)=>{
 })();
 </script>
 
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(error => {
+      console.warn("No se pudo registrar el service worker:", error);
+    });
+  });
+}
+</script>
 </body>
 </html>
