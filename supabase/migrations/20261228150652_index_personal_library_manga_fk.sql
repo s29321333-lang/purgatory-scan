@@ -1,0 +1,1 @@
+create index if not exists biblioteca_manga_id_idx on public.biblioteca(manga_id);
