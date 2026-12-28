@@ -135,8 +135,8 @@ a{text-decoration:none;color:inherit}
     <form id="registerForm" class="authForm">
       <div class="field"><label>Nombre de usuario</label><input id="registerUsername" maxlength="30" required></div>
       <div class="field"><label>Correo</label><input id="registerEmail" type="email" required autocomplete="email"></div>
-      <div class="field"><label>Contraseña</label><input id="registerPassword" type="password" minlength="6" required autocomplete="new-password"></div>
-      <div class="field"><label>Repetir contraseña</label><input id="registerPassword2" type="password" minlength="6" required autocomplete="new-password"></div>
+      <div class="field"><label>Contraseña</label><input id="registerPassword" type="password" minlength="10" required autocomplete="new-password"></div>
+      <div class="field"><label>Repetir contraseña</label><input id="registerPassword2" type="password" minlength="10" required autocomplete="new-password"></div>
       <button class="goldBtn" type="submit">CREAR MI CUENTA</button>
       <div class="authStatus">Las cuentas nuevas comienzan como lector.</div>
       <div id="registerStatus" class="authStatus"></div>
@@ -277,11 +277,11 @@ const SUPABASE_KEY="sb_publishable_PnOtFnzFVuCyavB4h2eMGQ_BC_KOckN";
 const ADMIN_ID="2ccf3176-19a9-4541-9790-8fd665185fb1";
 
 const T={mangas:"mangas",chapters:"capitulos",pages:"paginas",profiles:"perfiles",requests:"solicitudes_creador"};
-const M={id:"id",owner:"di_rotaerc",title:"olutiTid",description:"ripción csecDreated_at",cover:"ada troP"};
-const C={id:"didI",manga:"di_sagnamid",number:"soremunmero uNero mucreated_atn",title:"oluutit"};
-const P={chapter:"di_olutipacdi_olutipactulos ipacCid"};
-const R={user:"di_oirausuario usne_idaercru",message:"ejasnem",status:"estado"};
-const PROF={id:"diid",role:"loR",username:"oirausu_erbmonre bmoncreated_at"};
+const M={id:"id",owner:"creador_id",title:"titulo",description:"descripcion",cover:"portada"};
+const C={id:"id",manga:"manga_id",number:"numero",title:"titulo"};
+const P={chapter:"capitulo_id"};
+const R={id:"id",user:"usuario_id",message:"mensaje",status:"estado"};
+const PROF={id:"id",role:"rol",username:"nombre_usuario"};
 
 const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 let session=null,profile=null,role=null,approvedCreator=false,mangas=[],selected=null,timer=null;
@@ -462,6 +462,7 @@ async function registerAccount(username,email,password,password2){
   const st=$("registerStatus");st.textContent="";
   username=username.trim();email=email.trim();
   if(username.length<2){st.textContent="El nombre de usuario debe tener al menos 2 caracteres.";return}
+  if(password.length<10){st.textContent="La contraseña debe tener al menos 10 caracteres.";return}
   if(password!==password2){st.textContent="Las contraseñas no coinciden.";return}
   st.textContent="Creando cuenta...";
   const {data,error}=await sb.auth.signUp({email,password,options:{data:{username}}});
@@ -554,7 +555,7 @@ async function saveManga(e){
   try{
     let cover=null;
     if(file){
-      cover="covers/"+uuid()+"_"+safe(file.name);
+      cover="creators/"+session.user.id+"/covers/"+uuid()+"_"+safe(file.name);
       const {error}=await sb.storage.from("portada").upload(cover,file,{upsert:false,contentType:file.type||"application/octet-stream"});
       if(error)throw error;
     }
@@ -657,16 +658,14 @@ async function saveChapter(e){
     if(files.length){
       for(let i=0;i<files.length;i++){
         const f=files[i];
-        const path="pages/"+uuid()+"_"+safe(f.name);
+        const path="creators/"+session.user.id+"/chapters/"+uuid()+"_"+safe(f.name);
         const {error:upErr}=await sb.storage.from("pagina").upload(path,f,{upsert:false,contentType:f.type||"application/octet-stream"});
         if(upErr)throw upErr;
         const pagePayload={[P.chapter]:ch[C.id],numero:i+1,imagen:path};
         const {error:pErr}=await sb.from(T.pages).insert(pagePayload);
         if(pErr){
-          const fallback={[P.chapter]:ch[C.id]};
-          fallback["imagen"]=path;
-          const {error:pErr2}=await sb.from(T.pages).insert(fallback);
-          if(pErr2)console.warn("Página no insertada:",pErr2);
+          await sb.storage.from("pagina").remove([path]);
+          throw pErr;
         }
       }
     }
@@ -713,22 +712,12 @@ async function loadAdminRequests(){
 }
 
 async function updateRequest(r,status){
-  let error=null;
-  ({error}=await sb.from(T.requests).update({[R.status]:status}).eq(R.user,r[R.user]));
-  if(error){
-    const idKey=Object.keys(r).find(k=>k==="diid"||k==="id");
-    if(idKey)({error}=await sb.from(T.requests).update({[R.status]:status}).eq(idKey,r[idKey]));
-    if(error){fail("No se pudo actualizar la solicitud",error);return}
-  }
-  if((status==="aprobada"||status==="approved")&&r[R.user]){
-    const uid=r[R.user];
-    // Intentar varias claves de rol por si el esquema está ofuscado
-    let roleOk=false;
-    for(const key of [PROF.role,"loR","role","rol"]){
-      const {error:roleErr}=await sb.from(T.profiles).update({[key]:"creador"}).eq(PROF.id,uid);
-      if(!roleErr){roleOk=true;break}
-    }
-    toast(roleOk?"Solicitud aprobada · rol creador asignado.":"Solicitud aprobada (revisa el rol en perfiles si no ve el panel).");
+  const {error}=await sb.from(T.requests).update({[R.status]:status}).eq(R.id,r[R.id]);
+  if(error){fail("No se pudo actualizar la solicitud",error);return}
+  if(status==="aprobada"&&r[R.user]){
+    const {error:roleError}=await sb.from(T.profiles).update({[PROF.role]:"creador"}).eq(PROF.id,r[R.user]);
+    if(roleError){fail("Solicitud aprobada, pero no se pudo asignar el rol creador",roleError);return}
+    toast("Solicitud aprobada · rol creador asignado.");
   }else toast("Solicitud "+status+".");
   await loadAdminRequests();
 }
@@ -760,27 +749,12 @@ async function promoteByUsername(){
   const name=($("promoteUsername").value||"").trim();
   if(!name){st.textContent="Escribe un username.";return}
   st.textContent="Buscando...";
-  const {data,error}=await sb.from(T.profiles).select("*").eq(PROF.username,name).maybeSingle();
-  let row=data;
-  if(error||!row){
-    // buscar en todas las filas por si el nombre de columna difiere
-    const {data:all}=await sb.from(T.profiles).select("*").limit(200);
-    row=(all||[]).find(p=>{
-      return Object.values(p).some(v=>String(v||"").toLowerCase()===name.toLowerCase());
-    });
-  }
-  if(!row){st.textContent="No se encontró ese usuario en perfiles.";return}
-  const id=row[PROF.id]||row.diid||row.id;
-  if(!id){st.textContent="Perfil sin id.";return}
-  let ok=false;
-  for(const key of [PROF.role,"loR","role","rol"]){
-    const {error:e}=await sb.from(T.profiles).update({[key]:"creador"}).eq(PROF.id,id);
-    if(!e){ok=true;break}
-    const {error:e2}=await sb.from(T.profiles).update({[key]:"creador"}).eq("diid",id);
-    if(!e2){ok=true;break}
-  }
-  st.textContent=ok?("Promovido a creador: "+name):"No se pudo actualizar el rol (RLS o columna).";
-  if(ok)toast(name+" ahora es creador.");
+  const {data:row,error}=await sb.from(T.profiles).select(PROF.id).eq(PROF.username,name).maybeSingle();
+  if(error||!row){st.textContent="No se encontró ese usuario en perfiles.";return}
+  const {error:updateError}=await sb.from(T.profiles).update({[PROF.role]:"creador"}).eq(PROF.id,row[PROF.id]);
+  if(updateError){st.textContent="No se pudo actualizar el rol: "+updateError.message;return}
+  st.textContent="Promovido a creador: "+name;
+  toast(name+" ahora es creador.");
 }
 
 /* ——— Navegación ——— */
