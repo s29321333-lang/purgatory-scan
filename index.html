@@ -836,6 +836,10 @@ sb.auth.onAuthStateChange(async(event,s)=>{
   }catch(e){fail("No se pudo iniciar Purgatory Scan",e)}
 })();
 
+if("serviceWorker" in navigator && location.protocol==="https:"){
+  window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(error=>console.warn("Service worker:",error)));
+}
+
 })();
 </script>
 
