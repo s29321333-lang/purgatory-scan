@@ -278,11 +278,11 @@ const SUPABASE_KEY="sb_publishable_PnOtFnzFVuCyavB4h2eMGQ_BC_KOckN";
 const ADMIN_ID="2ccf3176-19a9-4541-9790-8fd665185fb1";
 
 const T={mangas:"mangas",chapters:"capitulos",pages:"paginas",profiles:"perfiles",requests:"solicitudes_creador"};
-const M={id:"id",owner:"di_rotaerc",title:"olutiTid",description:"ripción csecDreated_at",cover:"ada troP"};
-const C={id:"didI",manga:"di_sagnamid",number:"soremunmero uNero mucreated_atn",title:"oluutit"};
-const P={chapter:"di_olutipacdi_olutipactulos ipacCid"};
-const R={user:"di_oirausuario usne_idaercru",message:"ejasnem",status:"estado"};
-const PROF={id:"diid",role:"loR",username:"oirausu_erbmonre bmoncreated_at"};
+const M={id:"id",owner:"creador_id",title:"titulo",description:"descripcion",cover:"portada"};
+const C={id:"id",manga:"manga_id",number:"numero",title:"titulo"};
+const P={chapter:"capitulo_id"};
+const R={user:"usuario_id",message:"mensaje",status:"estado"};
+const PROF={id:"diid",role:"rol",username:"nombre_usuario"};
 
 const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 let session=null,profile=null,role=null,approvedCreator=false,mangas=[],selected=null,timer=null;
@@ -334,7 +334,7 @@ async function loadProfile(){
   if(error){console.warn("Perfil:",error)}
   profile=data||null;
   if(profile){
-    role=profile[PROF.role]||profile["loR"]||profile.role||profile.rol||null;
+    role=profile[PROF.role]||profile["rol"]||profile.role||profile.rol||null;
     if(!role){
       for(const [k,v] of Object.entries(profile)){
         const val=normRole(v);
@@ -725,7 +725,7 @@ async function updateRequest(r,status){
     const uid=r[R.user];
     // Intentar varias claves de rol por si el esquema está ofuscado
     let roleOk=false;
-    for(const key of [PROF.role,"loR","role","rol"]){
+    for(const key of [PROF.role,"rol","role","rol"]){
       const {error:roleErr}=await sb.from(T.profiles).update({[key]:"creador"}).eq(PROF.id,uid);
       if(!roleErr){roleOk=true;break}
     }
@@ -774,7 +774,7 @@ async function promoteByUsername(){
   const id=row[PROF.id]||row.diid||row.id;
   if(!id){st.textContent="Perfil sin id.";return}
   let ok=false;
-  for(const key of [PROF.role,"loR","role","rol"]){
+  for(const key of [PROF.role,"rol","role","rol"]){
     const {error:e}=await sb.from(T.profiles).update({[key]:"creador"}).eq(PROF.id,id);
     if(!e){ok=true;break}
     const {error:e2}=await sb.from(T.profiles).update({[key]:"creador"}).eq("diid",id);
