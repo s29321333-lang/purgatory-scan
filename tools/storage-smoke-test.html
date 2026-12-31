@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Forge · Storage Smoke Test</title>
+<style>
+:root{color-scheme:dark;--bg:#101010;--panel:#1b1b1b;--gold:#d4af37;--muted:#aaa;--line:#393939}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f4f4f4;font:15px system-ui,sans-serif;padding:18px;max-width:850px;margin:auto}
+h1{font-size:24px;margin:0 0 6px}h2{font-size:17px;margin:22px 0 10px;color:var(--gold)}
+p,.muted{color:var(--muted);line-height:1.5}.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:15px;margin:14px 0}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 5px}
+input{width:100%;padding:12px;border-radius:8px;border:1px solid #555;background:#101010;color:white;font-size:15px}
+button{background:var(--gold);color:#111;border:0;border-radius:8px;padding:12px 15px;font-weight:700;margin:8px 6px 0 0}
+button.secondary{background:#333;color:white;border:1px solid #555}button:disabled{opacity:.45}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#090909;padding:12px;border-radius:8px;min-height:80px;font-size:12px;color:#ddd}
+.good{color:#8ee3a0}.bad{color:#ff9292}.warn{color:#f0d27a}.small{font-size:12px}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
+</head>
+<body>
+<h1>PROJECT FORGE · STORAGE TEST</h1>
+<p>Herramienta temporal para probar permisos reales de Storage. Solo apunta al proyecto de desarrollo.</p>
+<div class="panel">
+<h2>1. Conexión DEV</h2>
+<label>Supabase URL</label><input id="url" value="https://nulzkiyleggrdjhgynnb.supabase.co" autocomplete="off">
+<label>Publishable / anon key (no es la service_role)</label><input id="key" value="sb_publishable_yKaetEupcucBWAH2IinuFA_PLJULM2A" autocomplete="off">
+<button id="connect">Conectar</button>
+<div id="connection" class="muted small">Sin conectar.</div>
+</div>
+<div class="panel">
+<h2>2. Iniciar sesión con una cuenta DE PRUEBA</h2>
+<label>Correo</label><input id="email" type="email" autocomplete="username" placeholder="creator1.test@forge.local">
+<label>Contraseña</label><input id="password" type="password" autocomplete="current-password" placeholder="Contraseña de esa cuenta">
+<button id="login" disabled>Iniciar sesión</button><button id="logout" class="secondary" disabled>Cerrar sesión</button>
+<div id="session" class="muted small">No hay sesión.</div>
+</div>
+<div class="panel">
+<h2>3. Prueba como creador / administrador</h2>
+<p>Con creator1 o creator2: crea un manga temporal, sube una imagen PNG pequeña al bucket privado y verifica descarga + reemplazo. Copia la ruta generada para probarla desde otra cuenta.</p>
+<button id="create" disabled>Crear manga y subir imagen privada</button>
+<button id="readOwn" class="secondary" disabled>Probar descarga propia</button>
+<button id="replace" class="secondary" disabled>Probar reemplazo (upsert)</button>
+<div class="small muted">Ruta de archivo de prueba (se completa al subir):</div>
+<input id="objectPath" readonly placeholder="Aún no hay ruta">
+<button id="copyPath" class="secondary" disabled>Copiar ruta</button>
+</div>
+<div class="panel">
+<h2>4. Prueba de acceso cruzado</h2>
+<p>Después de crear el archivo con creator1, cierra sesión e inicia con creator2 o reader1. Pega aquí la ruta copiada y ejecuta la descarga. Debe fallar o devolver acceso denegado/no encontrado. No debe poder borrar el archivo de otra cuenta.</p>
+<label>Ruta de creator1 para probar desde otra cuenta</label><input id="foreignPath" placeholder="UUID_creator1/UUID_manga/storage-smoke.png">
+<button id="crossRead" class="secondary" disabled>Probar lectura cruzada</button>
+<button id="crossDelete" class="secondary" disabled>Probar borrado cruzado</button><button id="crossUpload" class="secondary" disabled>Probar subida en carpeta ajena</button>
+</div>
+<div class="panel">
+<h2>5. Prueba de manga publicado</h2>
+<p>Usa primero admin1 para crear un PNG temporal en el bucket público. Luego prueba la descarga pública sin sesión. Después inicia como creator1 e intenta subir a una ruta nueva: debe ser denegado. No uses rutas de mangas reales.</p>
+<label>Ruta del archivo público temporal</label><input id="publishedPath" readonly placeholder="Primero crea el archivo como administrador">
+<button id="publishProbe" disabled>Crear PNG publicado (solo admin)</button>
+<button id="publicRead" class="secondary" disabled>Probar descarga pública sin sesión</button>
+<button id="creatorPublish" class="secondary" disabled>Probar subida como creador (debe fallar)</button>
+<button id="publishedReplace" class="secondary" disabled>Probar reemplazo como admin</button>
+<button id="publishedCleanup" class="secondary" disabled>Borrar PNG temporal publicado</button>
+<p class="small muted">La prueba de descarga usa la URL pública directa sin enviar sesión ni clave. El archivo de prueba se borra únicamente con el botón de limpieza.</p>
+</div>
+<div class="panel">
+<h2>6. Resultados</h2>
+<pre id="log">Esperando pruebas…</pre>
+<button id="cleanup" class="secondary" disabled>Limpiar mi manga y archivo de prueba</button><button id="clear" class="secondary">Limpiar registro</button>
+</div>
+<p class="small">Seguridad: nunca introduzcas aquí una service_role/secret key. Usa solo las cuentas temporales. No compartas contraseñas ni capturas donde aparezcan. Esta página no envía credenciales a Forge ni las guarda manualmente; Supabase Auth mantiene la sesión en el navegador hasta cerrar sesión.</p>
+<script>
+(() => {
+ const $=id=>document.getElementById(id);
+ let client=null, currentUser=null, mangaId=null, ownPath=null, publishedPath=null, lastBucket='manga-drafts';
+ const log=(msg,kind='')=>{const line=document.createElement('div');line.className=kind;line.textContent=new Date().toLocaleTimeString()+' · '+msg;$('log').appendChild(line);};
+ const err=e=>e?.message||String(e);
+ const connected=()=>!!client;
+ const signed=()=>!!currentUser;
+ const isTestAdmin=()=>!!currentUser && ['admin.test@forge.local','admin1.test@forge.local'].includes((currentUser.email||'').toLowerCase());
+ function refresh(){
+  $('login').disabled=!connected();$('logout').disabled=!signed();
+  ['create','readOwn','replace','crossRead','crossDelete','crossUpload','cleanup','publishProbe','publicRead','creatorPublish','publishedReplace','publishedCleanup'].forEach(id=>$(id).disabled=!signed());
+  $('session').textContent=currentUser?'Sesión: '+currentUser.email+' · UID: '+currentUser.id:'No hay sesión.';
+ }
+ $('connect').onclick=()=>{
+  try{
+   if(!window.supabase?.createClient) throw new Error('No se pudo cargar supabase-js desde el CDN.');
+   client=window.supabase.createClient($('url').value.trim(),$('key').value.trim(),{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+   $('connection').textContent='Cliente creado. Inicia sesión con una cuenta de prueba.';
+   refresh();log('Cliente conectado al proyecto DEV.','good');
+  }catch(e){log('Conexión: '+err(e),'bad');}
+ };
+ $('login').onclick=async()=>{
+  const {data,error}=await client.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});
+  if(error){log('Login rechazado: '+err(error),'bad');return;}
+  currentUser=data.user;$('password').value='';refresh();log('Inicio de sesión correcto: '+currentUser.email,'good');
+ };
+ $('logout').onclick=async()=>{
+  const {error}=await client.auth.signOut();
+  if(error){log('Error cerrando sesión: '+err(error),'bad');return;}
+  currentUser=null;mangaId=null;ownPath=null;refresh();log('Sesión cerrada.','good');
+ };
+ async function tinyPng(){
+  const c=document.createElement('canvas');c.width=3;c.height=3;const x=c.getContext('2d');
+  x.fillStyle='#d4af37';x.fillRect(0,0,3,3);
+  return await new Promise(resolve=>c.toBlob(resolve,'image/png'));
+ }
+ $('create').onclick=async()=>{
+  if(!signed())return;
+  const title='FORGE STORAGE TEST '+Date.now();
+  const {data:m,error:me}=await client.from('mangas').insert({creator_id:currentUser.id,title,slug:null,description:'Registro temporal para prueba de Storage V8LS',status:'draft'}).select('id').single();
+  if(me){log('No se pudo crear manga temporal: '+err(me),'bad');return;}
+  mangaId=m.id;ownPath=currentUser.id+'/'+mangaId+'/storage-smoke.png';lastBucket='manga-drafts';
+  const file=new File([await tinyPng()],'storage-smoke.png',{type:'image/png'});
+  const {error:up}=await client.storage.from(lastBucket).upload(ownPath,file,{contentType:'image/png',upsert:false});
+  if(up){log('Manga creado '+mangaId+' pero subida denegada/fallida: '+err(up),'bad');$('objectPath').value=ownPath;return;}
+  $('objectPath').value=ownPath;$('foreignPath').value=ownPath;$('copyPath').disabled=false;
+  log('OK: manga temporal creado y PNG subido al bucket privado. Ruta: '+ownPath,'good');
+ };
+ $('readOwn').onclick=async()=>{
+  const path=ownPath||$('objectPath').value.trim();if(!path){log('Primero crea y sube un archivo.','warn');return;}
+  const {data,error}=await client.storage.from('manga-drafts').download(path);
+  if(error){log('Descarga propia falló: '+err(error),'bad');return;}
+  log('OK: descarga propia permitida ('+data.size+' bytes).','good');
+ };
+ $('replace').onclick=async()=>{
+  const path=ownPath||$('objectPath').value.trim();if(!path){log('Primero crea y sube un archivo.','warn');return;}
+  const file=new File([await tinyPng()],'storage-smoke.png',{type:'image/png'});
+  const {error}=await client.storage.from('manga-drafts').upload(path,file,{contentType:'image/png',upsert:true});
+  if(error){log('Reemplazo upsert falló: '+err(error),'bad');return;}
+  log('OK: reemplazo/upsert permitido para el propietario.','good');
+ };
+ $('crossRead').onclick=async()=>{
+  const path=$('foreignPath').value.trim();if(!path){log('Introduce la ruta de creator1.','warn');return;}
+  const {data,error}=await client.storage.from('manga-drafts').download(path);
+  if(error){log(isTestAdmin()?'REVISAR: el administrador no pudo leer el borrador ('+err(error)+').':'OK esperado: lectura cruzada bloqueada ('+err(error)+').',isTestAdmin()?'bad':'good');}
+  else{log(isTestAdmin()?'OK: administrador autorizado pudo leer el borrador ('+data.size+' bytes).':'FALLO DE SEGURIDAD: una cuenta no administradora pudo descargar archivo privado ('+data.size+' bytes).',isTestAdmin()?'good':'bad');}
+ };
+ $('crossUpload').onclick=async()=>{
+  const original=$('foreignPath').value.trim();if(!original){log('Introduce la ruta de creator1.','warn');return;}
+  const parts=original.split('/');if(parts.length!==3){log('La ruta debe tener el formato UID/MANGA_ID/archivo.png.','warn');return;}
+  const probePath=parts[0]+'/'+parts[1]+'/cross-account-probe-'+Date.now()+'.png';
+  const file=new File([await tinyPng()],'cross-account-probe.png',{type:'image/png'});
+  const {error}=await client.storage.from('manga-drafts').upload(probePath,file,{contentType:'image/png',upsert:false});
+  if(error){log(isTestAdmin()?'REVISAR: el administrador no pudo subir a carpeta ajena ('+err(error)+').':'OK esperado: subida a carpeta ajena bloqueada ('+err(error)+').',isTestAdmin()?'bad':'good');}
+  else{log(isTestAdmin()?'OK: administrador autorizado pudo subir a carpeta ajena. Ruta temporal: '+probePath:'FALLO DE SEGURIDAD: una cuenta no administradora pudo subir a carpeta ajena. Ruta: '+probePath,isTestAdmin()?'good':'bad');}
+ };
+ $('cleanup').onclick=async()=>{
+  if(!ownPath||!mangaId){log('No hay un recurso temporal propio creado en esta sesión.','warn');return;}
+  const {error:removeError}=await client.storage.from('manga-drafts').remove([ownPath]);
+  if(removeError){log('No se pudo borrar el PNG temporal: '+err(removeError),'bad');return;}
+  const {error:deleteError}=await client.from('mangas').delete().eq('id',mangaId);
+  if(deleteError){log('PNG borrado; no se pudo borrar manga temporal '+mangaId+': '+err(deleteError),'warn');return;}
+  log('Limpieza correcta: archivo y manga temporal eliminados.','good');
+  mangaId=null;ownPath=null;$('objectPath').value='';$('copyPath').disabled=true;
+ };
+
+ $('publishProbe').onclick=async()=>{
+  if(!isTestAdmin()){log('DENEGADO por la herramienta: inicia sesión con admin1/admin.test para crear el archivo público temporal.','warn');return;}
+  const path='forge-storage-probe/'+currentUser.id+'/published-probe-'+Date.now()+'.png';
+  const file=new File([await tinyPng()],'published-probe.png',{type:'image/png'});
+  const {error}=await client.storage.from('manga-published').upload(path,file,{contentType:'image/png',upsert:false});
+  if(error){log('FALLO: administrador no pudo crear PNG en manga-published: '+err(error),'bad');return;}
+  publishedPath=path;$('publishedPath').value=path;
+  log('OK: administrador creó archivo temporal publicado: '+path,'good');
+ };
+ $('publicRead').onclick=async()=>{
+  const path=$('publishedPath').value.trim();if(!path){log('Primero crea el PNG publicado como administrador.','warn');return;}
+  const url=$('url').value.trim().replace(/\\/$/,'')+'/storage/v1/object/public/manga-published/'+path.split('/').map(encodeURIComponent).join('/');
+  try{
+   const response=await fetch(url,{method:'GET',credentials:'omit',cache:'no-store'});
+   if(response.ok){const blob=await response.blob();log('OK: descarga pública sin sesión permitida ('+blob.size+' bytes, HTTP '+response.status+').','good');}
+   else{log('FALLO: descarga pública respondió HTTP '+response.status+'.','bad');}
+  }catch(e){log('No se pudo completar la descarga pública: '+err(e),'bad');}
+ };
+ $('creatorPublish').onclick=async()=>{
+  if(isTestAdmin()){log('Cierra sesión e inicia como creator1 para esta prueba.','warn');return;}
+  const path='forge-storage-probe/'+currentUser.id+'/creator-denied-'+Date.now()+'.png';
+  const file=new File([await tinyPng()],'creator-denied.png',{type:'image/png'});
+  const {error}=await client.storage.from('manga-published').upload(path,file,{contentType:'image/png',upsert:false});
+  if(error){log('OK esperado: creador no pudo subir a manga-published ('+err(error)+').','good');}
+  else{log('FALLO DE SEGURIDAD: un creador pudo subir directamente a manga-published. Ruta: '+path,'bad');}
+ };
+ $('publishedReplace').onclick=async()=>{
+  if(!isTestAdmin()){log('Inicia sesión como administrador para probar upsert publicado.','warn');return;}
+  const path=$('publishedPath').value.trim();if(!path){log('Primero crea el PNG publicado como administrador.','warn');return;}
+  const file=new File([await tinyPng()],'published-probe.png',{type:'image/png'});
+  const {error}=await client.storage.from('manga-published').upload(path,file,{contentType:'image/png',upsert:true});
+  if(error){log('FALLO: administrador no pudo reemplazar el PNG publicado: '+err(error),'bad');}
+  else{log('OK: administrador pudo reemplazar el archivo publicado temporal.','good');}
+ };
+ $('publishedCleanup').onclick=async()=>{
+  if(!isTestAdmin()){log('Inicia sesión como administrador para borrar el PNG temporal publicado.','warn');return;}
+  const path=$('publishedPath').value.trim();if(!path){log('No hay archivo temporal publicado en la ruta de prueba.','warn');return;}
+  const {data,error}=await client.storage.from('manga-published').remove([path]);
+  if(error){log('No se pudo borrar el PNG publicado temporal: '+err(error),'bad');return;}
+  if(Array.isArray(data)&&data.length===0){log('REVISAR: no se confirmó eliminación del objeto temporal.','warn');return;}
+  log('Limpieza correcta: PNG publicado temporal eliminado.','good');publishedPath=null;$('publishedPath').value='';
+ };
+\n $('crossDelete').textContent='Probar borrado cruzado (DESTRUCTIVO)';
+ $('crossDelete').onclick=async()=>{
+  const path=$('foreignPath').value.trim();if(!path){log('Introduce la ruta de creator1.','warn');return;}
+  const {data,error}=await client.storage.from('manga-drafts').remove([path]);
+  if(error){log(isTestAdmin()?'REVISAR: el administrador no pudo borrar el objeto ('+err(error)+').':'OK esperado: borrado cruzado bloqueado ('+err(error)+').',isTestAdmin()?'bad':'good');return;}
+  if(Array.isArray(data)&&data.length===0){log('OK esperado: no se eliminó ningún objeto (RLS ocultó el archivo).','good');}
+  else{log(isTestAdmin()?'OK: administrador autorizado borró el objeto indicado. Atención: esta operación es destructiva.':'FALLO DE SEGURIDAD: una cuenta no administradora pudo borrar un archivo ajeno.',isTestAdmin()?'good':'bad');}
+ };
+ $('copyPath').onclick=async()=>{try{await navigator.clipboard.writeText($('objectPath').value);log('Ruta copiada.','good');}catch(e){log('No se pudo copiar; selecciona la ruta manualmente.','warn');}};
+ $('clear').onclick=()=>$('log').replaceChildren();
+ refresh();
+})();
+</script>
+</body>
+</html>
